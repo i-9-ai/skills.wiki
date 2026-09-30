@@ -1,0 +1,221 @@
+# Prepare and verify the repository plugin
+
+The repository root is the plugin. Its Codex, Claude Code and Copilot manifests
+at `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json` and
+`.github/plugin/plugin.json` all reference the same canonical `.agents/skills`
+tree. The Codex marketplace entry at `.agents/plugins/marketplace.json` points
+to `./`, the repository root. Claude Code and Copilot have matching marketplace
+entries at `.claude-plugin/marketplace.json` and
+`.github/plugin/marketplace.json`. `npm run check` verifies these paths and the
+cataloged packages. There is no checked-in copy under `plugins/`.
+
+The Codex, Claude Code and Copilot plugins declare the local `i9-skills` MCP in
+`mcp/codex.json`, `mcp/claude.json` and `mcp/copilot.json`. They start the dependency-free Node 24 server
+in `src/transport/PluginMcpServer.ts --host codex|claude|copilot`. It provides read-only bundled
+catalog search, selected Markdown resources and bounded overview without a data
+directory. Explicit `skill_read_record` and `skill_read_rankings` calls use a
+dedicated `skill-usage.db` in the selected host data directory, outside
+installed files and the caller's project. Initialization and catalog access never
+create it; rankings require existing valid state. Reading instructions through
+the MCP does not record evidence, infer activation or monitor tools. The plugin's
+separate Claude hooks observe the native Read events described below.
+
+The old `i9-skill-usage` registration and usage-only entrypoint were replaced;
+update manually copied configurations. The [MCP guide](Skill%20MCP.md) provides
+tool calls, CLI equivalents, identity/limit rules and version-pinned invocation.
+Clean-copy protocol tests without `node_modules` are separate from native Claude
+ingestion and subprocess tests. The [native pilot](Native%20Plugin%20Pilot.md)
+records successful Claude initialization at pinned revisions. The
+[Codex MCP pilot](Codex%20MCP%20Pilot.md) separately proves native registration and
+explicit tool calls. The [Copilot MCP pilot](Copilot%20MCP%20Pilot.md) records
+native session discovery and direct calls through an ephemeral plugin mount;
+it does not establish a persistent marketplace installation.
+
+Codex's legacy mapping resolves `cwd: "."` against the installed plugin and
+explicitly forwards a caller-provided `PLUGIN_DATA`. It does not inherit automatic
+hook data provisioning. Without this variable, catalog/report/guide calls work
+and storage operations report unavailable. Choose an absolute data directory
+outside both installed files and consumer projects. The runtime rejects relative,
+linked and plugin-contained locations, but cannot infer the original consumer
+cwd from this legacy server process; that exclusion remains the operator's duty.
+
+Copilot's legacy mapping expands `${PLUGIN_ROOT}` for the server path and passes
+an explicitly supplied `COPILOT_PLUGIN_DATA` through its environment mapping.
+It does not provide automatic data storage or a consumer cwd. The same external
+path selection duty applies; an unset or invalid value leaves storage unavailable
+while bundled catalog/report/guide calls continue working. Host data variables
+are isolated: the Copilot adapter does not fall back to Codex or Claude values.
+
+Claude Code can remove the persistent data directory on final plugin uninstall.
+Use its `--keep-data` option when the observed-read history must remain available
+after removal; an external database selected by the CLI's `--db` belongs to its
+caller instead.
+
+The Codex and Claude manifests declare their respective `hooks/codex.json` and
+`hooks/claude.json` files. Both call `PluginHookRunner.ts` directly on Node 24,
+without Git, oclif, YAML dependencies, a build or a globally installed CLI.
+Codex receives session context; Claude receives session context and maps native
+Read attempts/successes to local metrics. Host trust and plugin enablement still
+control execution. The runtime never fetches dependencies or changes permissions.
+
+Session context discovers the installed plugin's canonical collection, the
+event cwd's `.agents/skills`, and the current HOME's `.agents/skills`. Real-path
+duplicates merge their source labels. It provides at most 24 entries within a
+4096-character context budget and reports omitted entries or incomplete coverage.
+The dependency-free parser supports the bundled skills and ordinary plain,
+quoted and block-scalar summaries; unsupported foreign YAML is skipped with a
+coverage warning. The prepared CLI retains its full YAML parser. Descriptions
+are discovery hints; read the chosen SKILL.md before applying its instructions.
+
+Claude hook metrics use `CLAUDE_PLUGIN_DATA/skill-usage.db`. Only the selected
+host's absolute data directory may be initialized, outside installed plugin and
+consumer paths. Missing or unsafe storage produces a fixed diagnostic and skips
+metrics while retaining useful session context. Codex hooks do not claim tool
+read metrics: no reliable native file-read identity was verified for its tools.
+See [host hooks](Host%20Hooks.md#installed-plugin-hooks) for launch examples,
+supported events, state constraints and failure behavior.
+
+`.codex/hooks.json` remains a separate *project* registration for this checkout;
+the CLI-generated project registrations use prepared checkout dependencies.
+Avoid enabling both project and plugin session registrations for the same work,
+because hosts can combine them and duplicate context. Removing the plugin's hook
+manifest reference disables that surface without removing stored metrics.
+Direct clean-copy transport tests do not prove native host installation, trust
+acceptance or end-to-end delivery of host events. The [isolated native pilot](Native%20Plugin%20Pilot.md)
+passed discovery, SessionStart, local source replacement and rollback in Codex
+0.159.0 and Claude Code 2.1.277. It records the tested trust path, Claude's offline
+dependency warning and Codex's stubbed first turn, without claiming model quality
+or native Read-tool telemetry.
+
+The manifests use host-specific compatibility formats because the portable
+Agent Plugins 1.0 format fixes skill discovery at a root `skills/` directory.
+A root `plugin.json` would therefore lose the required `.agents/skills` path.
+Codex, Claude Code and Copilot each support an explicit legacy `skills` path.
+Gemini CLI reads project `.agents/skills` in a checkout, but its extension format
+also fixes bundled skills at root `skills/`; this repository does not claim a
+Gemini extension install. Other hosts need their own verified integration.
+
+The npm CLI and plugin remain separate distribution surfaces. The optional
+`plugin prepare` command creates a disposable portable staging artifact when a
+consumer requires the fixed `skills/` layout. To preview it without touching
+tracked files, select a new neutral directory:
+
+```sh
+mkdir -p .work/plugin-preview
+node bin/index.mjs plugin prepare --output .work/plugin-preview/i9-skills
+node bin/index.mjs plugin prepare --output .work/plugin-preview/i9-skills --write
+```
+
+The first command only previews the manifest, package/file counts, destination
+and inventory digest. `--write` creates the artifact. The parent directory must
+already exist, and its new child must be named `i9-skills`. An existing child,
+including a link, is an error. Use another parent for a later candidate.
+`--root` selects an I-9 Skills checkout or unpacked npm package; otherwise the
+shared project configuration selects `I9_SKILLS_PROJECT_ROOT` or the CLI's own
+package. Generation also works from the compiled npm artifact.
+
+The optional staging layout is:
+
+```text
+i9-skills/
+  plugin.json
+  .codex-plugin/plugin.json
+  artifact-receipt.json
+  LICENSE
+  skills/
+    <actual-catalog-name>/
+      SKILL.md
+      LICENSE
+      ...complete package resources and scoped notices...
+```
+
+The catalog is checked for freshness. Each package passes the local package
+validator, and all package bytes are inspected before any output is created.
+Only actual catalog packages and the root license/optional notice are included.
+Repository instructions, CLI implementation, host configuration and local logs
+are excluded. Package scripts are copied as inert bytes and never executed.
+
+The staged root `plugin.json` targets Agent Plugins 1.0.0 with discovery through
+`skills/`. Its compatibility manifest declares the same identity/version and
+skills path, plus minimal OpenAI presentation metadata. Both derive shared
+fields from package.json. Neither advertises hooks, apps, MCP connections or
+model gains. These staged manifests are distinct from the tracked root host
+manifests, which reference `.agents/skills` directly.
+The [official packaging contract](https://developers.openai.com/plugins/build/plugins)
+and [portable manifest schema](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json)
+were checked on 2026-09-19; native ingestion and UI rendering remain untested.
+
+`artifact-receipt.json` records sorted paths, byte sizes, normalized file modes
+and SHA-256 digests. Its inventory includes both manifests and excludes the
+receipt itself to avoid a self-hash. It contains no absolute source paths or
+timestamps. Repeating a preview over unchanged bytes yields the same digest.
+Files use 0644, or 0755 when the source has an executable bit; the staging root
+is private to its owner. Source links, hard links and special files are rejected.
+Package limits remain 4 MiB per file and 32 MiB per package; the aggregate is
+bounded to 64 MiB and 10000 files. Reads use the existing stable-workspace
+filesystem checks, which do not claim confinement against hostile concurrent
+mutation.
+
+The plugin profile rejects empty source directories before output rather than
+silently dropping them and invalidating a directory link. Every final path,
+including the `skills/<name>/` prefix, must fit the shared 24-component and
+1024 UTF-16-code-unit relative-path bounds. Preview checks this conversion as
+well as the source package; a package that passes standalone validation can
+still exceed the plugin profile. Refusal preserves the source and creates no
+partial artifact for these preflight failures.
+
+Staging conservatively refuses any hidden directory followed by `skills` or
+`plugins`, `.config/<namespace>/skills` or `plugins`, and `.system`. It checks
+both selected and canonical paths, including nested targets, so an ancestor
+alias cannot bypass this rule. The rule covers common host roots without a
+fixed list of host names; it also excludes similarly shaped custom directories.
+Neutral scratch inside a managed worktree remains usable. Select an owned
+scratch directory and keep other writers away during preparation. A failed
+write retains its new partial directory for inspection and returns nonzero;
+manifests are written last. Never install a partial artifact. The command does
+not delete, overwrite, repair or clean existing artifacts.
+
+## Verification and future marketplace use
+
+`npm run check` exercises preview, source rejection, no-overwrite and exact
+package byte preservation with disposable data. `npm run package:check`
+generates the complete plugin from the actual compiled npm package under
+node_modules, using only already installed production dependencies.
+
+For this repository-root plugin, validate each host manifest against its
+host's current contract and run `npm run check`. The bundled plugin-creator
+helper currently insists that `skills` resolve to root `skills/`, so it rejects
+this deliberate `.agents/skills` compatibility path; that helper cannot certify
+the root layout. Claude Code's own `claude plugin validate .` can check its
+manifest. For an optional staged artifact, check its root `plugin.json` against
+the official portable schema. Record the validator/schema identities and
+results outside distributed packages. Run official `skills-ref validate` on
+each changed skill. Structural checks do not replace an explicitly authorized
+installation test in each intended consumer.
+
+The repository [marketplace manifest](https://github.com/i-9-ai/skills/blob/main/.agents/plugins/marketplace.json)
+references `./`, the repository root. After this
+branch is merged, an authorized consumer can import the marketplace with
+`codex plugin marketplace add i-9-ai/skills --ref main` and then install with
+`codex plugin add i9-skills@i9-skills`. The consumer must be able to fetch the
+selected Git source. The checked-in manifests prepare those steps;
+they do not execute them or make the repository public. The local source pilot
+does not establish hosted Git/version-cache update behavior.
+Before public marketplace use, verify the exact merged ref, plugin UI rendering,
+package count, and update behavior in a consumer environment. Public directory
+submission and workspace publication remain separate authorization boundaries.
+
+Claude Code and Copilot CLI can likewise read their repository marketplace
+files after a consumer explicitly adds this Git repository as a marketplace.
+Both entries select the root plugin, so they distribute the same canonical
+packages. Claude also maps the catalog/evidence MCP and installed hooks. Codex maps
+its own session hook and the MCP with explicit storage configuration; Copilot
+maps the catalog/evidence MCP through its verified legacy plugin adapter with
+caller-selected external storage. See the [Copilot MCP pilot](Copilot%20MCP%20Pilot.md)
+for its native evidence and remaining installation/update limits. Marketplace
+metadata does not grant trust or establish native execution. Validate each
+host's marketplace loading, hook delivery and any MCP subprocess before claiming
+consumer support.
+See the [Claude marketplace contract](https://code.claude.com/docs/en/plugin-marketplaces)
+and [Copilot CLI plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference)
+for their host-specific registration and trust steps.
