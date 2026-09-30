@@ -137,7 +137,7 @@ as a native plugin failure.
 ## Repository regressions and limits
 
 The mapping needs Node 24 but no CLI dependencies, build or global installation.
-It shares the [MCP service](Skill%20MCP.md) with the CLI and Claude plugin. Catalog
+It shares the [MCP service](https://github.com/i-9-ai/skills/wiki/Skill-MCP) with the CLI and Claude plugin. Catalog
 access, onboarding and reports need no data directory. For explicit records,
 select a stable external directory and supply it to the host launch:
 
